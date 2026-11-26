@@ -6,6 +6,7 @@ import Footer from './components/Footer.tsx';
 import HomePage from './components/HomePage.tsx';
 import Navbar from './components/Navbar.tsx';
 import PatientAccountPage from './components/PatientAccountPage.tsx';
+import PatientAuthGate from './components/PatientAuthGate.tsx';
 import PatientLookupPage from './components/PatientLookupPage.tsx';
 import type { Doctor, PageView, PatientAccount } from './types.ts';
 
@@ -110,12 +111,41 @@ export default function App() {
   const handlePatientAuthSuccess = (token: string, patient: PatientAccount) => {
     setPatientToken(token);
     setPatientUser(patient);
+    handleNavigate('home');
   };
 
   const handlePatientSignOut = () => {
     setPatientToken(null);
     setPatientUser(null);
+    handleNavigate('home');
   };
+
+  // Owner Admin view stays directly accessible via /admin, #admin, Ctrl+Shift+A, or Staff Portal
+  if (currentPage === 'admin') {
+    return (
+      <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+        <div className="flex-1">
+          <AdminDashboard
+            adminToken={adminToken}
+            onSetAdminToken={setAdminToken}
+            onDoctorsUpdated={loadDoctors}
+            onBackToPublic={() => handleNavigate('home')}
+          />
+        </div>
+        <Footer onNavigate={handleNavigate} />
+      </div>
+    );
+  }
+
+  // First screen of the website: Sign In or Create Account gate
+  if (!patientToken || !patientUser) {
+    return (
+      <PatientAuthGate
+        onAuthSuccess={handlePatientAuthSuccess}
+        onOpenAdmin={() => handleNavigate('admin')}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
@@ -172,15 +202,6 @@ export default function App() {
             onAuthSuccess={handlePatientAuthSuccess}
             onSignOut={handlePatientSignOut}
             onBookNew={() => handleNavigate('book')}
-          />
-        )}
-
-        {currentPage === 'admin' && (
-          <AdminDashboard
-            adminToken={adminToken}
-            onSetAdminToken={setAdminToken}
-            onDoctorsUpdated={loadDoctors}
-            onBackToPublic={() => handleNavigate('home')}
           />
         )}
       </div>
