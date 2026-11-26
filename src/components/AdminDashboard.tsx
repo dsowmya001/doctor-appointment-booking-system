@@ -1,4 +1,4 @@
-import { Download, Lock, LogOut, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Download, Lock, LogOut, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AdminOverviewResponse } from '../types.ts';
@@ -8,6 +8,7 @@ interface AdminDashboardProps {
   adminToken: string | null;
   onSetAdminToken: (token: string | null) => void;
   onDoctorsUpdated: () => void;
+  onBackToPublic?: () => void;
 }
 
 type AdminTab = 'appointments' | 'doctors' | 'audit';
@@ -16,6 +17,7 @@ export default function AdminDashboard({
   adminToken,
   onSetAdminToken,
   onDoctorsUpdated,
+  onBackToPublic,
 }: AdminDashboardProps) {
   const [authStatus, setAuthStatus] = useState<{
     envConfigured: boolean;
@@ -250,10 +252,20 @@ export default function AdminDashboard({
     const isSetup = authStatus?.needsFirstRunSetup === true;
     return (
       <main className="mx-auto max-w-md px-4 py-14 sm:px-6">
+        {onBackToPublic && (
+          <button
+            type="button"
+            onClick={onBackToPublic}
+            className="mb-4 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-teal-800"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Ayussh Hospitals
+          </button>
+        )}
         <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
           <div className="flex items-center gap-2.5 text-teal-800">
             <Lock className="h-5 w-5" />
-            <span className="text-xs font-semibold">Ayussh Hospitals · Administration</span>
+            <span className="text-xs font-semibold">Ayussh Hospitals · Owner & Admin Only</span>
           </div>
 
           <h1 className="mt-3 font-display text-2xl font-bold text-slate-900">
@@ -340,6 +352,16 @@ export default function AdminDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {onBackToPublic && (
+            <button
+              type="button"
+              onClick={onBackToPublic}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Public Site
+            </button>
+          )}
           <button
             type="button"
             onClick={fetchOverview}

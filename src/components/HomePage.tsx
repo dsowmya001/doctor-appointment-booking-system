@@ -1,4 +1,13 @@
-import { ArrowRight, CalendarCheck2, ShieldCheck, Stethoscope } from 'lucide-react';
+import {
+  ArrowRight,
+  CalendarCheck2,
+  Check,
+  ChevronDown,
+  Copy,
+  MapPin,
+  ShieldCheck,
+  Stethoscope,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import type { Doctor, PageView } from '../types.ts';
@@ -13,6 +22,59 @@ interface HomePageProps {
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_clinic_interior_1795682578806.jpg';
 
+const SYMPTOM_ROUTES: Array<{ concern: string; specialty: string }> = [
+  { concern: 'Chest Pain & Blood Pressure', specialty: 'Cardiology' },
+  { concern: 'Joint, Spine & Knee Pain', specialty: 'Orthopedics' },
+  { concern: 'Child Fever & Vaccinations', specialty: 'Pediatrics' },
+  { concern: 'Migraine & Nerve Care', specialty: 'Neurology' },
+  { concern: 'Skin, Acne & Hair Concerns', specialty: 'Dermatology' },
+  { concern: 'Fever, Thyroid & Diabetes', specialty: 'Internal Medicine' },
+];
+
+const VISIT_CHECKLIST = [
+  {
+    id: 'reports',
+    label: 'Previous prescriptions, ECG or recent lab reports',
+  },
+  {
+    id: 'photo-id',
+    label: 'Valid government photo ID for outpatient registration',
+  },
+  {
+    id: 'arrive-early',
+    label: 'Arrive 10 minutes before your Asia/Kolkata slot window',
+  },
+  {
+    id: 'meds-list',
+    label: 'List of current daily medications and known allergies',
+  },
+];
+
+const FAQS: Array<{ q: string; a: string }> = [
+  {
+    q: 'How early should I reach Ayussh Hospitals before my consultation?',
+    a: 'Please arrive at the outpatient reception desk 10 minutes prior to your scheduled IST slot so vitals and check-in finish smoothly before your consultation begins.',
+  },
+  {
+    q: 'When do same-day IST time slots close for online booking?',
+    a: 'For today’s date in Asia/Kolkata (IST), slots automatically close 15 minutes before the appointment window so patients never book an expired turn.',
+  },
+  {
+    q: 'Can I cancel my appointment and release the slot?',
+    a: 'Yes. Open My Booking in the navigation bar, enter your Booking Reference (for example APT-2026-AB12C) and 6-digit Access PIN, and cancel in one click. Your time slot reopens immediately.',
+  },
+  {
+    q: 'How do consultation fees and payments work?',
+    a: 'Every specialist’s outpatient fee (₹600 to ₹1,000) is shown upfront prior to booking and paid directly at the Ayussh Hospitals reception desk upon arrival.',
+  },
+  {
+    q: 'Can two patients accidentally book the exact same slot?',
+    a: 'No. Every reservation runs inside an immediate database lock with a unique active-slot constraint, guaranteeing single-patient slot ownership even under simultaneous requests.',
+  },
+];
+
+const HOSPITAL_ADDRESS = 'Ayussh Hospitals, 100 Feet Road, Indiranagar, Bengaluru 560038';
+
 export default function HomePage({
   doctors,
   onNavigate,
@@ -21,6 +83,13 @@ export default function HomePage({
 }: HomePageProps) {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [failedPortraits, setFailedPortraits] = useState<Record<string, boolean>>({});
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({
+    reports: true,
+    'arrive-early': true,
+  });
+  const [openFaqIndex, setOpenFaqIndex] = useState<number>(0);
+  const [copiedAddress, setCopiedAddress] = useState(false);
+
   const istTimeNow = getCurrentTimeStringIST();
 
   const featuredDoctors = doctors.slice(0, 3);
@@ -28,6 +97,22 @@ export default function HomePage({
     () => Array.from(new Set(doctors.map((d) => d.specialty))).sort(),
     [doctors]
   );
+
+  const readyCount = VISIT_CHECKLIST.filter((item) => checkedItems[item.id]).length;
+
+  const toggleChecklist = (id: string) => {
+    setCheckedItems((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCopyAddress = async () => {
+    try {
+      await navigator.clipboard.writeText(HOSPITAL_ADDRESS);
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 2500);
+    } catch {
+      // Clipboard may be blocked in restricted contexts
+    }
+  };
 
   return (
     <main>
@@ -140,27 +225,45 @@ export default function HomePage({
         </div>
       </section>
 
-      {/* Department Quick-Select Strip */}
+      {/* Department & Symptom Quick-Select Strip */}
       {specialties.length > 0 && (
         <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                Browse by Clinical Department
-              </h2>
-              <p className="text-xs text-slate-600">
-                Jump directly to a specialist schedule and available IST slots.
-              </p>
+          <div className="rounded-xl border border-slate-200 bg-white p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-base font-bold text-slate-900">
+                  Browse by Department or Symptom
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Jump straight to the right specialist schedule and live IST slots.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {specialties.map((spec) => (
+                  <button
+                    key={spec}
+                    type="button"
+                    onClick={() => onSelectSpecialty(spec)}
+                    className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-teal-700 hover:bg-teal-50 hover:text-teal-900 whitespace-nowrap"
+                  >
+                    {spec}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {specialties.map((spec) => (
+
+            <div className="mt-5 grid gap-2.5 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+              {SYMPTOM_ROUTES.map((item) => (
                 <button
-                  key={spec}
+                  key={item.concern}
                   type="button"
-                  onClick={() => onSelectSpecialty(spec)}
-                  className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-teal-700 hover:bg-teal-50 hover:text-teal-900 whitespace-nowrap"
+                  onClick={() => onSelectSpecialty(item.specialty)}
+                  className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-teal-700 hover:bg-teal-50/40"
                 >
-                  {spec}
+                  <span className="text-xs font-medium text-slate-800">{item.concern}</span>
+                  <span className="ml-3 text-xs font-semibold text-teal-800 whitespace-nowrap">
+                    {item.specialty}
+                  </span>
                 </button>
               ))}
             </div>
@@ -288,6 +391,212 @@ export default function HomePage({
               </button>
             </article>
           ))}
+        </div>
+      </section>
+
+      {/* Outpatient Facilities & Interactive Pre-Visit Checklist */}
+      <section className="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+              On-campus outpatient facilities
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Integrated diagnostic and pharmacy support aligned with your consultation suite.
+            </p>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                <p className="font-mono text-xs font-semibold text-teal-800">01. Diagnostics & ECG</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">Same-day lab workup</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Blood panels, 12-lead ECG, echocardiography, and X-ray imaging on Floor 1.
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                <p className="font-mono text-xs font-semibold text-teal-800">02. Queue Discipline</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">Verified slot arrival</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Present your Booking Reference at reception for priority check-in by suite.
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                <p className="font-mono text-xs font-semibold text-teal-800">03. Outpatient Pharmacy</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">08:00 AM – 09:00 PM IST</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Full dispensing pharmacy adjacent to the ground-floor exit.
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                <p className="font-mono text-xs font-semibold text-teal-800">04. Emergency Triage</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">24/7 stabilization bay</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Walk-in acute stabilization unit open continuously beside Gate 2.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 lg:col-span-5">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+                  Pre-visit checklist
+                </h2>
+                <span className="font-mono text-xs font-semibold text-teal-800 tabular-nums">
+                  {readyCount}/{VISIT_CHECKLIST.length} ready
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-slate-600">
+                Tick off items before heading to Indiranagar for a smooth check-in.
+              </p>
+
+              <ul className="mt-5 space-y-2.5">
+                {VISIT_CHECKLIST.map((item) => {
+                  const checked = Boolean(checkedItems[item.id]);
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => toggleChecklist(item.id)}
+                        className={`flex w-full cursor-pointer items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                          checked
+                            ? 'border-teal-200 bg-teal-50/50 text-slate-900'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            checked
+                              ? 'border-teal-700 bg-teal-700 text-white'
+                              : 'border-slate-300 bg-white'
+                          }`}
+                        >
+                          {checked && <Check className="h-3 w-3" />}
+                        </span>
+                        <span className="text-xs leading-relaxed font-medium">
+                          {item.label}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('book')}
+              className="mt-5 w-full cursor-pointer rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 whitespace-nowrap"
+            >
+              Proceed to Book Slot
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ & Campus Location */}
+      <section className="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+              Patient guide & frequently asked questions
+            </h2>
+            <div className="mt-4 divide-y divide-slate-200">
+              {FAQS.map((faq, index) => {
+                const isOpen = openFaqIndex === index;
+                return (
+                  <div key={faq.q} className="py-3.5 first:pt-1 last:pb-1">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqIndex(isOpen ? -1 : index)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-4 text-left text-sm font-semibold text-slate-900 hover:text-teal-800"
+                    >
+                      <span>{faq.q}</span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-teal-700' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <p className="mt-2 pr-6 text-xs leading-relaxed text-slate-600">
+                        {faq.a}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 lg:col-span-5">
+            <div>
+              <div className="flex items-center gap-2 text-teal-800">
+                <MapPin className="h-4 w-4" />
+                <span className="text-xs font-semibold">Hospital Campus & Desk</span>
+              </div>
+              <h2 className="mt-2 font-display text-xl font-bold text-slate-900">
+                Indiranagar Outpatient Centre
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                100 Feet Road, HAL 2nd Stage, Indiranagar, Bengaluru, Karnataka 560038
+              </p>
+
+              <dl className="mt-5 space-y-2.5 border-t border-slate-100 pt-4 text-xs">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500">Outpatient Clinics</dt>
+                  <dd className="font-mono font-medium text-slate-900 tabular-nums">
+                    08:30 AM – 07:00 PM IST
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500">Diagnostics & Lab</dt>
+                  <dd className="font-mono font-medium text-slate-900 tabular-nums">
+                    07:00 AM – 08:00 PM IST
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500">Emergency Stabilization</dt>
+                  <dd className="font-mono font-semibold text-teal-800">Open 24/7</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500">Front Desk Helpline</dt>
+                  <dd className="font-mono font-medium text-slate-900 tabular-nums">
+                    +91 80 4120 8800
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyAddress}
+                className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+              >
+                {copiedAddress ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-teal-700" />
+                    Address Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy Address
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('lookup')}
+                className="inline-flex flex-1 cursor-pointer items-center justify-center rounded-lg border border-teal-700 bg-teal-50/40 px-4 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 whitespace-nowrap"
+              >
+                Check My Booking
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 

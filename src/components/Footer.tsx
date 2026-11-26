@@ -1,3 +1,4 @@
+import { Lock } from 'lucide-react';
 import type { PageView } from '../types.ts';
 import BrandLogo from './BrandLogo.tsx';
 
@@ -53,7 +54,10 @@ export default function Footer({ onNavigate }: FooterProps) {
           <div>
             <p className="text-sm font-semibold text-slate-900">Hospital Hours & Privacy</p>
             <p className="mt-3 text-sm text-slate-600">
-              Mon–Sun · 08:30 AM – 07:00 PM IST
+              Outpatient: Mon–Sun · 08:30 AM – 07:00 PM IST
+            </p>
+            <p className="mt-1 text-sm text-slate-600">
+              Emergency Triage Desk: Open 24/7
             </p>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">
               Patient records are protected behind PIN-verified lookup and encrypted administrative sessions.
@@ -66,9 +70,11 @@ export default function Footer({ onNavigate }: FooterProps) {
           <button
             type="button"
             onClick={() => onNavigate('admin')}
-            className="cursor-pointer self-start text-slate-500 hover:text-slate-800 hover:underline sm:self-auto"
+            title="Restricted to authorized hospital administrator"
+            className="inline-flex cursor-pointer items-center gap-1.5 self-start text-slate-400 transition-colors hover:text-slate-700 sm:self-auto"
           >
-            Hospital Administration
+            <Lock className="h-3 w-3" />
+            Staff Portal
           </button>
         </div>
       </div>

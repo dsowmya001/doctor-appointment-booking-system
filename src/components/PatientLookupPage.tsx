@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { Printer, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { MaskedAppointmentDetail } from '../types.ts';
@@ -197,7 +197,17 @@ export default function PatientLookupPage({
                 {appointment.doctorSpecialty} · {appointment.roomNumber}
               </p>
             </div>
-            <p className={`text-sm font-semibold ${statusClasses}`}>{statusText}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className={`text-sm font-semibold ${statusClasses}`}>{statusText}</p>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="no-print inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print Slip
+              </button>
+            </div>
           </div>
 
           <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">

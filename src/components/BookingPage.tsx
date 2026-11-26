@@ -13,19 +13,24 @@ import {
 interface BookingPageProps {
   doctors: Doctor[];
   initialDoctorId: string | null;
+  initialDate?: string | null;
+  initialSlot?: string | null;
   onGoToLookup: (bookingRef: string) => void;
 }
 
 export default function BookingPage({
   doctors,
   initialDoctorId,
+  initialDate,
+  initialSlot,
   onGoToLookup,
 }: BookingPageProps) {
   const istDays = useMemo(() => getNextDaysIST(14), []);
 
   const [doctorId, setDoctorId] = useState<string>('');
-  const [selectedDate, setSelectedDate] = useState<string>(istDays[0]?.date ?? '');
-  const [selectedSlot, setSelectedSlot] = useState<string>('');
+  const [selectedDate, setSelectedDate] = useState<string>(initialDate || (istDays[0]?.date ?? ''));
+  const [selectedSlot, setSelectedSlot] = useState<string>(initialSlot || '');
+  const [pendingSlotSelection, setPendingSlotSelection] = useState<string | null>(initialSlot ?? null);
   const [failedPortraits, setFailedPortraits] = useState<Record<string, boolean>>({});
 
   const [slotsData, setSlotsData] = useState<SlotsResponse | null>(null);
@@ -56,6 +61,15 @@ export default function BookingPage({
       setDoctorId(doctors[0].id);
     }
   }, [doctors, initialDoctorId, doctorId]);
+
+  useEffect(() => {
+    if (initialDate) {
+      setSelectedDate(initialDate);
+    }
+    if (initialSlot) {
+      setPendingSlotSelection(initialSlot);
+    }
+  }, [initialDate, initialSlot]);
 
   const activeDoctor = useMemo(
     () => doctors.find((d) => d.id === doctorId) ?? null,
@@ -88,18 +102,40 @@ export default function BookingPage({
       if (!res.ok) {
         throw new Error(data.error || 'Could not load slot availability.');
       }
-      setSlotsData(data as SlotsResponse);
+      const typed = data as SlotsResponse;
+      setSlotsData(typed);
+      if (pendingSlotSelection) {
+        const matched = typed.slots.find(
+          (s) => s.time === pendingSlotSelection && s.available
+        );
+        if (matched) {
+          setSelectedSlot(matched.time);
+        }
+        setPendingSlotSelection(null);
+      }
     } catch (err) {
       setSlotsError(err instanceof Error ? err.message : 'Unable to fetch slots.');
       setSlotsData(null);
     } finally {
       setSlotsLoading(false);
     }
-  }, [doctorId, selectedDate]);
+  }, [doctorId, selectedDate, pendingSlotSelection]);
 
   useEffect(() => {
     loadSlots();
   }, [loadSlots]);
+
+  const groupedSlots = useMemo(() => {
+    const all = slotsData?.slots ?? [];
+    const morning = all.filter((s) => Number(s.time.split(':')[0]) < 12);
+    const afternoon = all.filter((s) => Number(s.time.split(':')[0]) >= 12);
+    return {
+      morning,
+      afternoon,
+      morningOpenCount: morning.filter((s) => s.available).length,
+      afternoonOpenCount: afternoon.filter((s) => s.available).length,
+    };
+  }, [slotsData]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -454,34 +490,59 @@ export default function BookingPage({
               ) : slotsData.slots.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-600">No slots configured for this date.</p>
               ) : (
-                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  {slotsData.slots.map((slot) => {
-                    const isSelected = selectedSlot === slot.time;
-                    return (
-                      <button
-                        key={slot.time}
-                        type="button"
-                        disabled={!slot.available}
-                        onClick={() => setSelectedSlot(slot.time)}
-                        className={`cursor-pointer rounded-lg border px-3 py-2.5 text-center font-mono text-xs font-semibold transition-colors tabular-nums ${
-                          isSelected
-                            ? 'border-teal-700 bg-teal-700 text-white'
-                            : slot.available
-                            ? 'border-slate-300 bg-white text-slate-900 hover:border-teal-700 hover:bg-teal-50/50'
-                            : slot.status === 'booked'
-                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
-                            : 'cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400'
-                        }`}
-                      >
-                        {slot.label}
-                        {slot.status === 'booked' && (
-                          <span className="ml-1 font-sans text-[10px] font-normal no-underline">
-                            (Booked)
+                <div className="mt-4 space-y-5">
+                  {[
+                    {
+                      title: 'Morning Session (Before 12:00 PM)',
+                      openCount: groupedSlots.morningOpenCount,
+                      items: groupedSlots.morning,
+                    },
+                    {
+                      title: 'Afternoon & Evening Session (12:00 PM onwards)',
+                      openCount: groupedSlots.afternoonOpenCount,
+                      items: groupedSlots.afternoon,
+                    },
+                  ]
+                    .filter((group) => group.items.length > 0)
+                    .map((group) => (
+                      <div key={group.title}>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-700">{group.title}</span>
+                          <span className="font-mono text-slate-500 tabular-nums">
+                            {group.openCount} open
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                        </div>
+                        <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          {group.items.map((slot) => {
+                            const isSelected = selectedSlot === slot.time;
+                            return (
+                              <button
+                                key={slot.time}
+                                type="button"
+                                disabled={!slot.available}
+                                onClick={() => setSelectedSlot(slot.time)}
+                                className={`cursor-pointer rounded-lg border px-3 py-2.5 text-center font-mono text-xs font-semibold transition-colors tabular-nums ${
+                                  isSelected
+                                    ? 'border-teal-700 bg-teal-700 text-white'
+                                    : slot.available
+                                    ? 'border-slate-300 bg-white text-slate-900 hover:border-teal-700 hover:bg-teal-50/50'
+                                    : slot.status === 'booked'
+                                    ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
+                                    : 'cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400'
+                                }`}
+                              >
+                                {slot.label}
+                                {slot.status === 'booked' && (
+                                  <span className="ml-1 font-sans text-[10px] font-normal no-underline">
+                                    (Booked)
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                 </div>
               )}
             </div>

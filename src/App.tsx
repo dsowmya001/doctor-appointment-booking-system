@@ -8,12 +8,24 @@ import Navbar from './components/Navbar.tsx';
 import PatientLookupPage from './components/PatientLookupPage.tsx';
 import type { Doctor, PageView } from './types.ts';
 
+function getInitialPageFromLocation(): PageView {
+  if (typeof window === 'undefined') return 'home';
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  if (path === '/admin' || hash === '#admin') {
+    return 'admin';
+  }
+  return 'home';
+}
+
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<PageView>('home');
+  const [currentPage, setCurrentPage] = useState<PageView>(getInitialPageFromLocation);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [doctorsLoading, setDoctorsLoading] = useState(true);
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('All');
   const [selectedDoctorForBooking, setSelectedDoctorForBooking] = useState<string | null>(null);
+  const [selectedDateForBooking, setSelectedDateForBooking] = useState<string | null>(null);
+  const [selectedSlotForBooking, setSelectedSlotForBooking] = useState<string | null>(null);
   const [prefillBookingRef, setPrefillBookingRef] = useState<string>('');
   const [adminToken, setAdminToken] = useState<string | null>(null);
 
@@ -36,18 +48,52 @@ export default function App() {
     loadDoctors();
   }, [loadDoctors]);
 
-  const handleNavigate = (page: PageView) => {
+  const handleNavigate = useCallback((page: PageView) => {
     setCurrentPage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+    if (typeof window !== 'undefined') {
+      if (page === 'admin') {
+        if (window.location.hash !== '#admin') {
+          window.history.replaceState(null, '', '#admin');
+        }
+      } else if (window.location.hash === '#admin' || window.location.pathname === '/admin') {
+        window.history.replaceState(null, '', '/');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const next = getInitialPageFromLocation();
+      if (next === 'admin') {
+        setCurrentPage('admin');
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        handleNavigate('admin');
+      }
+    };
+    window.addEventListener('hashchange', syncFromUrl);
+    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('hashchange', syncFromUrl);
+      window.removeEventListener('popstate', syncFromUrl);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleNavigate]);
 
   const handleSelectSpecialty = (specialty: string) => {
     setSelectedSpecialty(specialty);
     handleNavigate('doctors');
   };
 
-  const handleBookDoctor = (doctorId: string) => {
+  const handleBookDoctor = (doctorId: string, date?: string, slot?: string) => {
     setSelectedDoctorForBooking(doctorId);
+    setSelectedDateForBooking(date ?? null);
+    setSelectedSlotForBooking(slot ?? null);
     handleNavigate('book');
   };
 
@@ -65,7 +111,7 @@ export default function App() {
           <HomePage
             doctors={doctors}
             onNavigate={handleNavigate}
-            onSelectDoctorForBooking={handleBookDoctor}
+            onSelectDoctorForBooking={(doctorId) => handleBookDoctor(doctorId)}
             onSelectSpecialty={handleSelectSpecialty}
           />
         )}
@@ -83,6 +129,8 @@ export default function App() {
           <BookingPage
             doctors={doctors}
             initialDoctorId={selectedDoctorForBooking}
+            initialDate={selectedDateForBooking}
+            initialSlot={selectedSlotForBooking}
             onGoToLookup={handleGoToLookup}
           />
         )}
@@ -96,6 +144,7 @@ export default function App() {
             adminToken={adminToken}
             onSetAdminToken={setAdminToken}
             onDoctorsUpdated={loadDoctors}
+            onBackToPublic={() => handleNavigate('home')}
           />
         )}
       </div>

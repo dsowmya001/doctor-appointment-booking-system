@@ -8,12 +8,11 @@ interface NavbarProps {
   onNavigate: (page: PageView) => void;
 }
 
-const NAV_ITEMS: Array<{ id: PageView; label: string }> = [
+const NAV_ITEMS: Array<{ id: Exclude<PageView, 'admin'>; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'doctors', label: 'Doctors' },
   { id: 'book', label: 'Book Visit' },
   { id: 'lookup', label: 'My Booking' },
-  { id: 'admin', label: 'Admin' },
 ];
 
 export default function Navbar({ currentPage, onNavigate }: NavbarProps) {
@@ -36,7 +35,7 @@ export default function Navbar({ currentPage, onNavigate }: NavbarProps) {
           <BrandLogo size="sm" />
         </button>
 
-        {/* Zone 2: Clean single-line text links */}
+        {/* Zone 2: Clean single-line public patient links */}
         <nav className="hidden md:flex items-center gap-6" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
             const active = currentPage === item.id;
