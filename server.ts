@@ -856,6 +856,31 @@ app.get('/api/admin/export-csv', requireAdminAuth, (_req: Request, res: Response
   res.send(csvContent);
 });
 
+// Ensure unmatched /api/* routes and malformed payloads always return JSON (including in Vercel serverless)
+app.all('/api/*', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
+
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  if (req.path.startsWith('/api/')) {
+    const status =
+      typeof err === 'object' && err !== null && 'status' in err && typeof (err as { status: unknown }).status === 'number'
+        ? (err as { status: number }).status
+        : 500;
+    const message =
+      status === 400
+        ? 'Invalid JSON request payload.'
+        : 'Unable to process request.';
+    res.status(status).json({ error: message });
+    return;
+  }
+  next(err);
+});
+
 async function startServer() {
   if (!IS_PRODUCTION) {
     const { createServer: createViteServer } = await import('vite');
@@ -881,7 +906,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;

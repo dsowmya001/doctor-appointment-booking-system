@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AppointmentReceipt, Doctor, PatientAccount, SlotsResponse } from '../types.ts';
+import { readJsonResponse } from '../utils/api.ts';
 import {
   formatINR,
   formatTime12h,
@@ -112,7 +113,7 @@ export default function BookingPage({
       const res = await fetch(
         `/api/slots?doctorId=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(selectedDate)}`
       );
-      const data = await res.json();
+      const data = await readJsonResponse<SlotsResponse & { error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not load slot availability.');
       }
@@ -193,7 +194,11 @@ export default function BookingPage({
           reason: reason.trim(),
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{
+        appointment?: AppointmentReceipt;
+        accessPin?: string;
+        error?: string;
+      }>(res);
       if (!res.ok) {
         if (res.status === 409) {
           await loadSlots();

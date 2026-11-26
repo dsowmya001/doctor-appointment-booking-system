@@ -2,6 +2,7 @@ import { ArrowLeft, Download, Lock, LogOut, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AdminOverviewResponse } from '../types.ts';
+import { readJsonResponse } from '../utils/api.ts';
 import { formatINR, formatTime12h, formatWorkingDays } from '../utils/ist.ts';
 
 interface AdminDashboardProps {
@@ -44,10 +45,16 @@ export default function AdminDashboard({
   const checkAuthStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/auth-status');
-      const data = await res.json();
+      const data = await readJsonResponse<{
+        envConfigured: boolean;
+        isClaimed: boolean;
+        needsFirstRunSetup: boolean;
+      }>(res);
       setAuthStatus(data);
-    } catch {
-      setAuthError('Unable to check admin authentication status.');
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Unable to check admin authentication status.'
+      );
     }
   }, []);
 
@@ -59,7 +66,7 @@ export default function AdminDashboard({
       const res = await fetch('/api/admin/overview', {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
+      const data = await readJsonResponse<AdminOverviewResponse & { error?: string }>(res);
       if (res.status === 401) {
         onSetAdminToken(null);
         setAuthError('Session expired. Please sign in again.');
@@ -111,7 +118,7 @@ export default function AdminDashboard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: passcodeInput.trim() }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ token?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Setup failed.');
       }
@@ -136,7 +143,7 @@ export default function AdminDashboard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: passcodeInput.trim() }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ token?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Invalid passcode.');
       }
@@ -168,11 +175,11 @@ export default function AdminDashboard({
           body: JSON.stringify({ status }),
         }
       );
-      const data = await res.json();
+      const data = await readJsonResponse<{ message?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not update status.');
       }
-      setActionSuccess(data.message);
+      setActionSuccess(data.message ?? 'Status updated.');
       await fetchOverview();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Status update failed.');
@@ -195,11 +202,11 @@ export default function AdminDashboard({
         },
         body: JSON.stringify(updates),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ message?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Doctor update failed.');
       }
-      setActionSuccess(data.message);
+      setActionSuccess(data.message ?? 'Doctor updated.');
       await fetchOverview();
       onDoctorsUpdated();
     } catch (err) {

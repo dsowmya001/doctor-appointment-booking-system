@@ -2,6 +2,7 @@ import { Printer, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { MaskedAppointmentDetail, PatientAccount } from '../types.ts';
+import { readJsonResponse } from '../utils/api.ts';
 import { formatINR } from '../utils/ist.ts';
 
 interface PatientLookupPageProps {
@@ -48,7 +49,7 @@ export default function PatientLookupPage({
           accessPin: accessPin.trim(),
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ appointment?: MaskedAppointmentDetail; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Unable to verify appointment.');
       }
@@ -77,7 +78,11 @@ export default function PatientLookupPage({
           reason: cancelReason.trim(),
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{
+        appointment?: MaskedAppointmentDetail;
+        message?: string;
+        error?: string;
+      }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not cancel appointment.');
       }

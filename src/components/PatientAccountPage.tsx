@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { PatientAccount, PatientSavedAppointment } from '../types.ts';
+import { readJsonResponse } from '../utils/api.ts';
 import { formatINR } from '../utils/ist.ts';
 
 interface PatientAccountPageProps {
@@ -68,7 +69,7 @@ export default function PatientAccountPage({
       const res = await fetch('/api/patient/appointments', {
         headers: { Authorization: `Bearer ${patientToken}` },
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ appointments?: PatientSavedAppointment[]; error?: string }>(res);
       if (res.status === 401) {
         onSignOut();
         return;
@@ -76,7 +77,7 @@ export default function PatientAccountPage({
       if (!res.ok) {
         throw new Error(data.error || 'Could not load your saved appointments.');
       }
-      setAppointments((data.appointments as PatientSavedAppointment[]) ?? []);
+      setAppointments(data.appointments ?? []);
     } catch (err) {
       setListError(err instanceof Error ? err.message : 'Unable to load appointments.');
     } finally {
@@ -105,7 +106,7 @@ export default function PatientAccountPage({
           password: loginPassword,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ token?: string; patient?: PatientAccount; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Invalid credentials.');
       }
@@ -148,7 +149,7 @@ export default function PatientAccountPage({
           password: regPassword,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ token?: string; patient?: PatientAccount; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not create account.');
       }
@@ -179,7 +180,7 @@ export default function PatientAccountPage({
           body: JSON.stringify({ reason: cancelReason.trim() }),
         }
       );
-      const data = await res.json();
+      const data = await readJsonResponse<{ message?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not cancel appointment.');
       }
@@ -212,7 +213,7 @@ export default function PatientAccountPage({
           accessPin: claimPin.trim(),
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ message?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not link booking.');
       }

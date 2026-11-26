@@ -9,6 +9,7 @@ import PatientAccountPage from './components/PatientAccountPage.tsx';
 import PatientAuthGate from './components/PatientAuthGate.tsx';
 import PatientLookupPage from './components/PatientLookupPage.tsx';
 import type { Doctor, PageView, PatientAccount } from './types.ts';
+import { readJsonResponse } from './utils/api.ts';
 
 function getInitialPageFromLocation(): PageView {
   if (typeof window === 'undefined') return 'home';
@@ -39,9 +40,9 @@ export default function App() {
     setDoctorsLoading(true);
     try {
       const res = await fetch('/api/doctors');
-      const data = await res.json();
+      const data = await readJsonResponse<{ doctors?: Doctor[] }>(res);
       if (res.ok && Array.isArray(data.doctors)) {
-        setDoctors(data.doctors as Doctor[]);
+        setDoctors(data.doctors);
       }
     } catch {
       // Keep UI graceful if network temporarily fails

@@ -75,8 +75,32 @@ export interface AuditLogRecord {
   createdAtIst: string;
 }
 
-const DB_PATH = path.resolve(process.cwd(), 'data', 'clinic.db');
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+function resolveDatabasePath(): string {
+  const customPath = process.env.SQLITE_DB_PATH?.trim();
+  if (customPath) {
+    fs.mkdirSync(path.dirname(customPath), { recursive: true });
+    return customPath;
+  }
+
+  if (process.env.VERCEL === '1' || process.env.VERCEL_ENV) {
+    const tmpPath = path.join('/tmp', 'ayussh-hospitals', 'clinic.db');
+    fs.mkdirSync(path.dirname(tmpPath), { recursive: true });
+    return tmpPath;
+  }
+
+  const localPath = path.resolve(process.cwd(), 'data', 'clinic.db');
+  try {
+    fs.mkdirSync(path.dirname(localPath), { recursive: true });
+    fs.accessSync(path.dirname(localPath), fs.constants.W_OK);
+    return localPath;
+  } catch {
+    const tmpPath = path.join('/tmp', 'ayussh-hospitals', 'clinic.db');
+    fs.mkdirSync(path.dirname(tmpPath), { recursive: true });
+    return tmpPath;
+  }
+}
+
+const DB_PATH = resolveDatabasePath();
 
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');

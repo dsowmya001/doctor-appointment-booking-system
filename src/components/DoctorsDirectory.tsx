@@ -1,6 +1,7 @@
 import { Calendar, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Doctor, SlotInfo } from '../types.ts';
+import { readJsonResponse } from '../utils/api.ts';
 import { formatINR, formatTime12h, formatWorkingDays, getNextDaysIST } from '../utils/ist.ts';
 
 interface DoctorsDirectoryProps {
@@ -94,12 +95,16 @@ export default function DoctorsDirectory({
       const res = await fetch(
         `/api/slots?doctorId=${encodeURIComponent(doc.id)}&date=${encodeURIComponent(nextOpenDay.date)}`
       );
-      const data = await res.json();
+      const data = await readJsonResponse<{
+        slots?: SlotInfo[];
+        displayDate?: string;
+        error?: string;
+      }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not load slots.');
       }
       const openSlots = Array.isArray(data.slots)
-        ? (data.slots as SlotInfo[]).filter((s) => s.available)
+        ? data.slots.filter((s) => s.available)
         : [];
       setPreviewSlots(openSlots);
       if (data.displayDate) {

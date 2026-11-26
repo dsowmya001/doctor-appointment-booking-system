@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { PatientAccount } from '../types.ts';
+import { readJsonResponse } from '../utils/api.ts';
 import { getCurrentTimeStringIST } from '../utils/ist.ts';
 import BrandLogo from './BrandLogo.tsx';
 
@@ -49,7 +50,7 @@ export default function PatientAuthGate({
           password: loginPassword,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ token?: string; patient?: PatientAccount; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Invalid credentials.');
       }
@@ -92,7 +93,7 @@ export default function PatientAuthGate({
           password: regPassword,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonResponse<{ token?: string; patient?: PatientAccount; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Could not create account.');
       }
