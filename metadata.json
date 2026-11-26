@@ -1,0 +1,6 @@
+{
+  "name": "PranaCare Medical",
+  "description": "Doctor appointment booking system with live Asia/Kolkata scheduling, concurrency-safe slot locking, secure patient lookup, and a protected admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
