@@ -2,7 +2,7 @@ import { Check, Copy, Printer, RefreshCw } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { AppointmentReceipt, Doctor, SlotsResponse } from '../types.ts';
+import type { AppointmentReceipt, Doctor, PatientAccount, SlotsResponse } from '../types.ts';
 import {
   formatINR,
   formatTime12h,
@@ -15,7 +15,10 @@ interface BookingPageProps {
   initialDoctorId: string | null;
   initialDate?: string | null;
   initialSlot?: string | null;
+  patientToken: string | null;
+  patientUser: PatientAccount | null;
   onGoToLookup: (bookingRef: string) => void;
+  onGoToAccount: () => void;
 }
 
 export default function BookingPage({
@@ -23,7 +26,10 @@ export default function BookingPage({
   initialDoctorId,
   initialDate,
   initialSlot,
+  patientToken,
+  patientUser,
   onGoToLookup,
+  onGoToAccount,
 }: BookingPageProps) {
   const istDays = useMemo(() => getNextDaysIST(14), []);
 
@@ -70,6 +76,14 @@ export default function BookingPage({
       setPendingSlotSelection(initialSlot);
     }
   }, [initialDate, initialSlot]);
+
+  useEffect(() => {
+    if (patientUser) {
+      setPatientName((prev) => prev || patientUser.fullName);
+      setPatientPhone((prev) => prev || patientUser.phone);
+      setPatientEmail((prev) => prev || patientUser.email);
+    }
+  }, [patientUser]);
 
   const activeDoctor = useMemo(
     () => doctors.find((d) => d.id === doctorId) ?? null,
@@ -160,9 +174,13 @@ export default function BookingPage({
 
     setSubmitting(true);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (patientToken) {
+        headers.Authorization = `Bearer ${patientToken}`;
+      }
       const res = await fetch('/api/appointments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           doctorId,
           appointmentDate: selectedDate,
@@ -308,13 +326,32 @@ export default function BookingPage({
           </dl>
 
           <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-6 no-print">
-            <button
-              type="button"
-              onClick={() => onGoToLookup(appointment.bookingRef)}
-              className="cursor-pointer rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
-            >
-              Manage / Cancel in My Booking
-            </button>
+            {patientUser ? (
+              <button
+                type="button"
+                onClick={onGoToAccount}
+                className="cursor-pointer rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
+              >
+                View in My Account
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onGoToLookup(appointment.bookingRef)}
+                className="cursor-pointer rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
+              >
+                Manage / Cancel in My Booking
+              </button>
+            )}
+            {!patientUser && (
+              <button
+                type="button"
+                onClick={onGoToAccount}
+                className="cursor-pointer rounded-lg border border-teal-700 bg-teal-50/40 px-5 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 whitespace-nowrap"
+              >
+                Create Patient Login
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -550,12 +587,27 @@ export default function BookingPage({
 
           {/* Step 3: Patient Details */}
           <section className="rounded-xl border border-slate-200 bg-white p-6">
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              3. Patient Information
-            </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Your personal contact details are stored securely and never exposed on public endpoints.
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  3. Patient Information
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  {patientUser
+                    ? `Booking as signed-in patient (${patientUser.fullName}). Saved automatically to your account.`
+                    : 'Your personal contact details are stored securely and never exposed on public endpoints.'}
+                </p>
+              </div>
+              {!patientUser && (
+                <button
+                  type="button"
+                  onClick={onGoToAccount}
+                  className="cursor-pointer rounded-lg border border-teal-700 bg-teal-50/50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 whitespace-nowrap"
+                >
+                  Sign In to Save Booking
+                </button>
+              )}
+            </div>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">

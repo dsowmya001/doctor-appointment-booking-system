@@ -1,4 +1,16 @@
-export type PageView = 'home' | 'doctors' | 'book' | 'lookup' | 'admin';
+export type PageView = 'home' | 'doctors' | 'book' | 'lookup' | 'account' | 'admin';
+
+export interface PatientAccount {
+  id: number;
+  fullName: string;
+  phone: string;
+  email: string;
+  createdAtIst: string;
+}
+
+export interface PatientSavedAppointment extends AppointmentReceipt {
+  canCancel: boolean;
+}
 
 export interface ISTInfo {
   date: string;

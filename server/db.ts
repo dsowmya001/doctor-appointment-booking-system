@@ -58,6 +58,14 @@ export interface AppointmentRecord {
   updatedAtIst: string;
 }
 
+export interface PatientProfile {
+  id: number;
+  fullName: string;
+  phone: string;
+  email: string;
+  createdAtIst: string;
+}
+
 export interface AuditLogRecord {
   id: number;
   actor: string;
@@ -124,6 +132,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_appointments_doctor_date
   ON appointments(doctor_id, appointment_date);
 
+  CREATE TABLE IF NOT EXISTS patients (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at_ist TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS admin_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -139,6 +156,12 @@ db.exec(`
     created_at_ist TEXT NOT NULL
   );
 `);
+
+const apptColumns = db.prepare('PRAGMA table_info(appointments)').all() as Array<{ name: string }>;
+if (!apptColumns.some((col) => col.name === 'patient_id')) {
+  db.exec('ALTER TABLE appointments ADD COLUMN patient_id INTEGER REFERENCES patients(id);');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_appointments_patient_id ON appointments(patient_id);');
 
 const seedStmt = db.prepare(`
   INSERT OR IGNORE INTO doctors (
@@ -273,6 +296,7 @@ export interface CreateBookingInput {
   patientAge: number;
   patientGender: string;
   reason: string;
+  patientId?: number | null;
 }
 
 export class BookingConflictError extends Error {}
@@ -322,14 +346,15 @@ export function createAppointmentAtomic(input: CreateBookingInput): {
     const insertResult = db
       .prepare(
         `INSERT INTO appointments (
-          booking_ref, access_pin_hash, doctor_id, appointment_date, time_slot,
+          booking_ref, access_pin_hash, patient_id, doctor_id, appointment_date, time_slot,
           patient_name, patient_phone, patient_email, patient_age, patient_gender,
           reason, fee_inr, status, cancellation_reason, created_at_ist, updated_at_ist
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL, ?, ?)`
       )
       .run(
         bookingRef,
         accessPinHash,
+        input.patientId ?? null,
         doctor.id,
         input.appointmentDate,
         input.timeSlot,
@@ -459,6 +484,220 @@ export function cancelAppointmentByPatient(
       'BOOKING_CANCELLED',
       String(row.booking_ref),
       `Slot reopened (${apptDate} ${apptTime} IST) · ${maskEmail(String(row.patient_email))}`,
+      ist.isoTimestamp
+    );
+
+    const updated = db
+      .prepare(
+        `SELECT a.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.room_number AS room_number
+         FROM appointments a
+         JOIN doctors d ON d.id = a.doctor_id
+         WHERE a.id = ?`
+      )
+      .get(Number(row.id)) as Record<string, unknown>;
+
+    db.exec('COMMIT');
+    return mapAppointmentRow(updated);
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+}
+
+function mapPatientRow(row: Record<string, unknown>): PatientProfile {
+  return {
+    id: Number(row.id),
+    fullName: String(row.full_name),
+    phone: String(row.phone),
+    email: String(row.email),
+    createdAtIst: String(row.created_at_ist),
+  };
+}
+
+export function registerPatientAccount(input: {
+  fullName: string;
+  phone: string;
+  email: string;
+  password: string;
+}): PatientProfile {
+  const ist = getISTNow();
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const cleanPhone = input.phone.trim();
+
+  const existing = db
+    .prepare('SELECT id FROM patients WHERE LOWER(email) = ? OR phone = ?')
+    .get(normalizedEmail, cleanPhone) as { id: number } | undefined;
+
+  if (existing) {
+    throw new ValidationError(
+      'An account with this email or mobile number already exists. Please sign in.'
+    );
+  }
+
+  const passwordHash = hashSecret(input.password);
+  const res = db
+    .prepare(
+      `INSERT INTO patients (full_name, phone, email, password_hash, created_at_ist)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(input.fullName.trim(), cleanPhone, normalizedEmail, passwordHash, ist.isoTimestamp);
+
+  const patientId = Number(res.lastInsertRowid);
+  db.prepare(
+    `INSERT INTO audit_logs (actor, action, target_ref, details, created_at_ist)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(
+    'patient',
+    'PATIENT_REGISTERED',
+    `PAT-${patientId}`,
+    `Registered patient account (${maskPhone(cleanPhone)} · ${maskEmail(normalizedEmail)})`,
+    ist.isoTimestamp
+  );
+
+  const created = db
+    .prepare('SELECT id, full_name, phone, email, created_at_ist FROM patients WHERE id = ?')
+    .get(patientId) as Record<string, unknown>;
+  return mapPatientRow(created);
+}
+
+export function authenticatePatientAccount(
+  identifier: string,
+  password: string
+): PatientProfile | null {
+  const clean = identifier.trim();
+  const normalizedEmail = clean.toLowerCase();
+  const row = db
+    .prepare('SELECT * FROM patients WHERE LOWER(email) = ? OR phone = ?')
+    .get(normalizedEmail, clean) as (Record<string, unknown> & { password_hash: string }) | undefined;
+
+  if (!row) return null;
+  if (!verifySecret(password, String(row.password_hash))) {
+    return null;
+  }
+  return mapPatientRow(row);
+}
+
+export function getPatientById(patientId: number): PatientProfile | null {
+  const row = db
+    .prepare('SELECT id, full_name, phone, email, created_at_ist FROM patients WHERE id = ?')
+    .get(patientId) as Record<string, unknown> | undefined;
+  return row ? mapPatientRow(row) : null;
+}
+
+export function listPatientAppointments(patientId: number): AppointmentRecord[] {
+  const rows = db
+    .prepare(
+      `SELECT a.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.room_number AS room_number
+       FROM appointments a
+       JOIN doctors d ON d.id = a.doctor_id
+       WHERE a.patient_id = ?
+       ORDER BY a.appointment_date DESC, a.time_slot DESC, a.id DESC`
+    )
+    .all(patientId) as Record<string, unknown>[];
+  return rows.map(mapAppointmentRow);
+}
+
+export function claimAppointmentForPatient(
+  patientId: number,
+  bookingRef: string,
+  accessPin: string
+): AppointmentRecord {
+  const ist = getISTNow();
+  const row = db
+    .prepare(
+      `SELECT a.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.room_number AS room_number
+       FROM appointments a
+       JOIN doctors d ON d.id = a.doctor_id
+       WHERE UPPER(a.booking_ref) = UPPER(?)`
+    )
+    .get(bookingRef.trim()) as
+    | (Record<string, unknown> & { access_pin_hash: string; patient_id: number | null })
+    | undefined;
+
+  if (!row || !verifySecret(accessPin.trim(), String(row.access_pin_hash))) {
+    throw new ValidationError('Invalid Booking Reference or 6-digit Access PIN.');
+  }
+
+  if (row.patient_id !== null && Number(row.patient_id) !== patientId) {
+    throw new ValidationError('This booking is already linked to another patient account.');
+  }
+
+  if (row.patient_id === null) {
+    db.prepare('UPDATE appointments SET patient_id = ?, updated_at_ist = ? WHERE id = ?').run(
+      patientId,
+      ist.isoTimestamp,
+      Number(row.id)
+    );
+  }
+
+  const updated = db
+    .prepare(
+      `SELECT a.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.room_number AS room_number
+       FROM appointments a
+       JOIN doctors d ON d.id = a.doctor_id
+       WHERE a.id = ?`
+    )
+    .get(Number(row.id)) as Record<string, unknown>;
+  return mapAppointmentRow(updated);
+}
+
+export function cancelAppointmentByAccountOwner(
+  patientId: number,
+  bookingRef: string,
+  reason: string
+): AppointmentRecord {
+  const ist = getISTNow();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = db
+      .prepare(
+        `SELECT a.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.room_number AS room_number
+         FROM appointments a
+         JOIN doctors d ON d.id = a.doctor_id
+         WHERE UPPER(a.booking_ref) = UPPER(?) AND a.patient_id = ?`
+      )
+      .get(bookingRef.trim(), patientId) as Record<string, unknown> | undefined;
+
+    if (!row) {
+      throw new ValidationError('Appointment not found in your account.');
+    }
+
+    const currentStatus = String(row.status);
+    if (currentStatus === 'cancelled') {
+      throw new ValidationError('This appointment has already been cancelled.');
+    }
+    if (currentStatus === 'completed') {
+      throw new ValidationError('Completed appointments cannot be cancelled.');
+    }
+
+    const apptDate = String(row.appointment_date);
+    const apptTime = String(row.time_slot);
+    if (
+      apptDate < ist.date ||
+      (apptDate === ist.date && parseTimeToMinutes(apptTime) <= ist.minutesSinceMidnight)
+    ) {
+      throw new ValidationError('Past appointment slots cannot be cancelled online.');
+    }
+
+    const cleanReason = reason || 'Cancelled by patient account';
+    db.prepare(
+      `UPDATE appointments
+       SET status = 'cancelled', cancellation_reason = ?, updated_at_ist = ?
+       WHERE id = ?`
+    ).run(cleanReason, ist.isoTimestamp, Number(row.id));
+
+    db.prepare(
+      `INSERT INTO audit_logs (actor, action, target_ref, details, created_at_ist)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(
+      'patient',
+      'BOOKING_CANCELLED',
+      String(row.booking_ref),
+      `Slot reopened via patient account (${apptDate} ${apptTime} IST)`,
       ist.isoTimestamp
     );
 

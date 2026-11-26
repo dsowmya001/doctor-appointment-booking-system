@@ -1,15 +1,19 @@
 import { Printer, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { MaskedAppointmentDetail } from '../types.ts';
+import type { MaskedAppointmentDetail, PatientAccount } from '../types.ts';
 import { formatINR } from '../utils/ist.ts';
 
 interface PatientLookupPageProps {
   prefillBookingRef: string;
+  patientUser: PatientAccount | null;
+  onGoToAccount: () => void;
 }
 
 export default function PatientLookupPage({
   prefillBookingRef,
+  patientUser,
+  onGoToAccount,
 }: PatientLookupPageProps) {
   const [bookingRef, setBookingRef] = useState(prefillBookingRef);
   const [accessPin, setAccessPin] = useState('');
@@ -111,6 +115,21 @@ export default function PatientLookupPage({
         <p className="mt-2 text-sm text-slate-600">
           Enter both your Booking Reference and 6-digit Access PIN to view your visit details or cancel an upcoming slot.
         </p>
+      </div>
+
+      <div className="mt-6 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-slate-600">
+          {patientUser
+            ? `Signed in as ${patientUser.fullName}. View all your saved bookings directly without entering a PIN.`
+            : 'Have a patient account? Sign in to see all your booked appointments anytime without memorizing your PIN.'}
+        </p>
+        <button
+          type="button"
+          onClick={onGoToAccount}
+          className="cursor-pointer self-start rounded-lg border border-teal-700 bg-teal-50/50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 whitespace-nowrap sm:self-auto"
+        >
+          {patientUser ? 'Open My Account' : 'Patient Login / Sign Up'}
+        </button>
       </div>
 
       <form

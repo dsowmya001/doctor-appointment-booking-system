@@ -5,22 +5,30 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   BookingConflictError,
   ValidationError,
+  authenticatePatientAccount,
+  cancelAppointmentByAccountOwner,
   cancelAppointmentByPatient,
+  claimAppointmentForPatient,
   claimInitialAdminPasscode,
   createAppointmentAtomic,
   generateDoctorScheduleTimes,
   getAdminPasscodeHash,
   getBookedTimesForDoctorDate,
   getDoctorById,
+  getPatientById,
   listAllAppointmentsForAdmin,
   listAuditLogs,
   listDoctors,
+  listPatientAppointments,
   lookupAppointmentSecure,
+  registerPatientAccount,
   updateAppointmentStatusByAdmin,
   updateDoctorByAdmin,
 } from './server/db.ts';
+import type { PatientProfile } from './server/db.ts';
 import {
   createAdminToken,
+  createPatientToken,
   createRateLimiter,
   escapeCsvCell,
   maskEmail,
@@ -28,6 +36,7 @@ import {
   sanitizeText,
   timingSafeStringMatch,
   verifyAdminToken,
+  verifyPatientToken,
   verifySecret,
 } from './server/security.ts';
 import {
@@ -58,7 +67,31 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
 });
 
 const patientLookupLimiter = createRateLimiter(5 * 60 * 1000, 15);
+const patientAuthLimiter = createRateLimiter(5 * 60 * 1000, 20);
 const adminAuthLimiter = createRateLimiter(5 * 60 * 1000, 12);
+
+interface PatientRequest extends Request {
+  patient?: PatientProfile;
+}
+
+function getAuthenticatedPatient(req: Request): PatientProfile | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice('Bearer '.length).trim();
+  const verified = verifyPatientToken(token);
+  if (!verified) return null;
+  return getPatientById(verified.patientId);
+}
+
+function requirePatientAuth(req: PatientRequest, res: Response, next: NextFunction): void {
+  const patient = getAuthenticatedPatient(req);
+  if (!patient) {
+    res.status(401).json({ error: 'Please sign in to your patient account.' });
+    return;
+  }
+  req.patient = patient;
+  next();
+}
 
 function getConfiguredEnvAdminPasscode(): string {
   const val = process.env.ADMIN_PASSCODE;
@@ -273,6 +306,8 @@ app.post('/api/appointments', (req: Request, res: Response) => {
       return;
     }
 
+    const authedPatient = getAuthenticatedPatient(req);
+
     const { appointment, accessPin } = createAppointmentAtomic({
       doctorId: doctor.id,
       appointmentDate,
@@ -283,6 +318,7 @@ app.post('/api/appointments', (req: Request, res: Response) => {
       patientAge: patientAgeRaw,
       patientGender,
       reason,
+      patientId: authedPatient?.id ?? null,
     });
 
     res.status(201).json({
@@ -416,6 +452,167 @@ app.post('/api/appointments/cancel', patientLookupLimiter, (req: Request, res: R
     res.status(500).json({ error: 'Unable to cancel appointment.' });
   }
 });
+
+// 6b. Patient Account Registration, Sign-In, Saved Appointments, PIN Claim & Cancel
+app.post('/api/patient/register', patientAuthLimiter, (req: Request, res: Response) => {
+  try {
+    const body = req.body as Record<string, unknown>;
+    const fullName = sanitizeText(body.fullName, 80);
+    const phone = sanitizeText(body.phone, 20).replace(/\s+/g, '');
+    const email = sanitizeText(body.email, 120).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Full name must be at least 2 characters.' });
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number starting with 6–9.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    if (password.length < 6 || password.length > 72) {
+      res.status(400).json({ error: 'Password must be between 6 and 72 characters.' });
+      return;
+    }
+
+    const patient = registerPatientAccount({ fullName, phone, email, password });
+    const token = createPatientToken(patient.id, patient.email);
+    res.status(201).json({
+      message: 'Patient account created.',
+      token,
+      patient,
+    });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
+    console.error('Patient register error:', err);
+    res.status(500).json({ error: 'Unable to create patient account.' });
+  }
+});
+
+app.post('/api/patient/login', patientAuthLimiter, (req: Request, res: Response) => {
+  const body = req.body as Record<string, unknown>;
+  const identifier = sanitizeText(body.identifier, 120).replace(/\s+/g, '');
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  if (!identifier || !password) {
+    res.status(400).json({ error: 'Email or mobile number and password are required.' });
+    return;
+  }
+
+  const patient = authenticatePatientAccount(identifier, password);
+  if (!patient) {
+    res.status(401).json({ error: 'Invalid email/mobile number or password.' });
+    return;
+  }
+
+  const token = createPatientToken(patient.id, patient.email);
+  res.json({
+    token,
+    patient,
+  });
+});
+
+app.get('/api/patient/me', requirePatientAuth, (req: PatientRequest, res: Response) => {
+  res.json({ patient: req.patient });
+});
+
+app.get('/api/patient/appointments', requirePatientAuth, (req: PatientRequest, res: Response) => {
+  const patient = req.patient!;
+  const ist = getISTNow();
+  const rows = listPatientAppointments(patient.id).map((record) => {
+    const canCancel =
+      record.status === 'booked' &&
+      (record.appointmentDate > ist.date ||
+        (record.appointmentDate === ist.date &&
+          parseTimeToMinutes(record.timeSlot) > ist.minutesSinceMidnight));
+    return {
+      ...record,
+      displayDate: formatDisplayDateIST(record.appointmentDate),
+      displayTime: formatTime12h(record.timeSlot),
+      timezone: CLINIC_TIMEZONE,
+      canCancel,
+    };
+  });
+  res.json({ appointments: rows });
+});
+
+app.post('/api/patient/claim', requirePatientAuth, (req: PatientRequest, res: Response) => {
+  try {
+    const patient = req.patient!;
+    const body = req.body as Record<string, unknown>;
+    const bookingRef = sanitizeText(body.bookingRef, 30).toUpperCase();
+    const accessPin = sanitizeText(body.accessPin, 12);
+
+    if (!/^APT-\d{4}-[A-Z0-9]{5}$/.test(bookingRef) || !/^\d{6}$/.test(accessPin)) {
+      res.status(400).json({
+        error: 'Enter a valid Booking Reference (e.g. APT-2026-AB12C) and 6-digit Access PIN.',
+      });
+      return;
+    }
+
+    const updated = claimAppointmentForPatient(patient.id, bookingRef, accessPin);
+    res.json({
+      message: `Appointment ${updated.bookingRef} saved to your account.`,
+      appointment: {
+        ...updated,
+        displayDate: formatDisplayDateIST(updated.appointmentDate),
+        displayTime: formatTime12h(updated.timeSlot),
+        timezone: CLINIC_TIMEZONE,
+      },
+    });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    console.error('Patient claim error:', err);
+    res.status(500).json({ error: 'Unable to link appointment.' });
+  }
+});
+
+app.post(
+  '/api/patient/appointments/:bookingRef/cancel',
+  requirePatientAuth,
+  (req: PatientRequest, res: Response) => {
+    try {
+      const patient = req.patient!;
+      const bookingRef = sanitizeText(req.params.bookingRef, 30).toUpperCase();
+      const body = req.body as Record<string, unknown>;
+      const reason = sanitizeText(body.reason, 200);
+
+      if (!/^APT-\d{4}-[A-Z0-9]{5}$/.test(bookingRef)) {
+        res.status(400).json({ error: 'Invalid Booking Reference.' });
+        return;
+      }
+
+      const updated = cancelAppointmentByAccountOwner(patient.id, bookingRef, reason);
+      res.json({
+        message: 'Appointment cancelled and time slot released.',
+        appointment: {
+          ...updated,
+          displayDate: formatDisplayDateIST(updated.appointmentDate),
+          displayTime: formatTime12h(updated.timeSlot),
+          timezone: CLINIC_TIMEZONE,
+          canCancel: false,
+        },
+      });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      console.error('Patient account cancel error:', err);
+      res.status(500).json({ error: 'Unable to cancel appointment.' });
+    }
+  }
+);
 
 // 7. Admin Auth Status & First-Run Bootstrap
 app.get('/api/admin/auth-status', (_req: Request, res: Response) => {

@@ -5,8 +5,9 @@ import DoctorsDirectory from './components/DoctorsDirectory.tsx';
 import Footer from './components/Footer.tsx';
 import HomePage from './components/HomePage.tsx';
 import Navbar from './components/Navbar.tsx';
+import PatientAccountPage from './components/PatientAccountPage.tsx';
 import PatientLookupPage from './components/PatientLookupPage.tsx';
-import type { Doctor, PageView } from './types.ts';
+import type { Doctor, PageView, PatientAccount } from './types.ts';
 
 function getInitialPageFromLocation(): PageView {
   if (typeof window === 'undefined') return 'home';
@@ -28,6 +29,10 @@ export default function App() {
   const [selectedSlotForBooking, setSelectedSlotForBooking] = useState<string | null>(null);
   const [prefillBookingRef, setPrefillBookingRef] = useState<string>('');
   const [adminToken, setAdminToken] = useState<string | null>(null);
+
+  // Patient session held strictly in memory (never localStorage/sessionStorage)
+  const [patientToken, setPatientToken] = useState<string | null>(null);
+  const [patientUser, setPatientUser] = useState<PatientAccount | null>(null);
 
   const loadDoctors = useCallback(async () => {
     setDoctorsLoading(true);
@@ -102,9 +107,23 @@ export default function App() {
     handleNavigate('lookup');
   };
 
+  const handlePatientAuthSuccess = (token: string, patient: PatientAccount) => {
+    setPatientToken(token);
+    setPatientUser(patient);
+  };
+
+  const handlePatientSignOut = () => {
+    setPatientToken(null);
+    setPatientUser(null);
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <Navbar currentPage={currentPage} onNavigate={handleNavigate} />
+      <Navbar
+        currentPage={currentPage}
+        patientUser={patientUser}
+        onNavigate={handleNavigate}
+      />
 
       <div className="flex-1">
         {currentPage === 'home' && (
@@ -131,12 +150,29 @@ export default function App() {
             initialDoctorId={selectedDoctorForBooking}
             initialDate={selectedDateForBooking}
             initialSlot={selectedSlotForBooking}
+            patientToken={patientToken}
+            patientUser={patientUser}
             onGoToLookup={handleGoToLookup}
+            onGoToAccount={() => handleNavigate('account')}
           />
         )}
 
         {currentPage === 'lookup' && (
-          <PatientLookupPage prefillBookingRef={prefillBookingRef} />
+          <PatientLookupPage
+            prefillBookingRef={prefillBookingRef}
+            patientUser={patientUser}
+            onGoToAccount={() => handleNavigate('account')}
+          />
+        )}
+
+        {currentPage === 'account' && (
+          <PatientAccountPage
+            patientToken={patientToken}
+            patientUser={patientUser}
+            onAuthSuccess={handlePatientAuthSuccess}
+            onSignOut={handlePatientSignOut}
+            onBookNew={() => handleNavigate('book')}
+          />
         )}
 
         {currentPage === 'admin' && (

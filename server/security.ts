@@ -82,6 +82,72 @@ export function verifyAdminToken(token: string): AdminTokenPayload | null {
   }
 }
 
+export interface PatientTokenPayload {
+  role: 'patient';
+  patientId: number;
+  email: string;
+  iat: number;
+  exp: number;
+}
+
+export function createPatientToken(
+  patientId: number,
+  email: string,
+  ttlSeconds: number = 24 * 60 * 60
+): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload: PatientTokenPayload = {
+    role: 'patient',
+    patientId,
+    email,
+    iat: nowSec,
+    exp: nowSec + ttlSeconds,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SIGNING_KEY)
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${signature}`;
+}
+
+export function verifyPatientToken(token: string): PatientTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encodedPayload, signature] = parts;
+  if (!encodedPayload || !signature) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_KEY)
+    .update(encodedPayload)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8')
+    ) as PatientTokenPayload;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      decoded.role !== 'patient' ||
+      typeof decoded.patientId !== 'number' ||
+      typeof decoded.exp !== 'number' ||
+      decoded.exp < nowSec
+    ) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
 export function generateBookingRef(year: string): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let suffix = '';

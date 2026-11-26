@@ -1,22 +1,24 @@
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
-import type { PageView } from '../types.ts';
+import type { PageView, PatientAccount } from '../types.ts';
 import BrandLogo from './BrandLogo.tsx';
 
 interface NavbarProps {
   currentPage: PageView;
+  patientUser: PatientAccount | null;
   onNavigate: (page: PageView) => void;
 }
 
-const NAV_ITEMS: Array<{ id: Exclude<PageView, 'admin'>; label: string }> = [
-  { id: 'home', label: 'Home' },
-  { id: 'doctors', label: 'Doctors' },
-  { id: 'book', label: 'Book Visit' },
-  { id: 'lookup', label: 'My Booking' },
-];
-
-export default function Navbar({ currentPage, onNavigate }: NavbarProps) {
+export default function Navbar({ currentPage, patientUser, onNavigate }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const navItems: Array<{ id: Exclude<PageView, 'admin'>; label: string }> = [
+    { id: 'home', label: 'Home' },
+    { id: 'doctors', label: 'Doctors' },
+    { id: 'book', label: 'Book Visit' },
+    { id: 'lookup', label: 'My Booking' },
+    { id: 'account', label: patientUser ? 'My Account' : 'Patient Login' },
+  ];
 
   const handleNav = (page: PageView) => {
     setMobileOpen(false);
@@ -37,7 +39,7 @@ export default function Navbar({ currentPage, onNavigate }: NavbarProps) {
 
         {/* Zone 2: Clean single-line public patient links */}
         <nav className="hidden md:flex items-center gap-6" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = currentPage === item.id;
             return (
               <button
@@ -81,7 +83,7 @@ export default function Navbar({ currentPage, onNavigate }: NavbarProps) {
       {mobileOpen && (
         <div className="border-t border-slate-200 bg-white px-4 py-3 md:hidden">
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const active = currentPage === item.id;
               return (
                 <button
